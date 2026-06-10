@@ -1,4 +1,4 @@
-Zadanie 1 - odpowiedzi dodatkowe
+Zadanie 1 odpowiedzi
 
 a) Czy założenie, że struct jest unmanaged coś by zmieniło?
 

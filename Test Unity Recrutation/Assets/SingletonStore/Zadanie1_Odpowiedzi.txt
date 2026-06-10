@@ -1,0 +1,24 @@
+Zadanie 1 - odpowiedzi dodatkowe
+
+a) Czy założenie, że struct jest unmanaged coś by zmieniło?
+
+Tak, zmieniłoby. W aktualnej wersji Store działa dla każdego structa, który implementuje ISingletonData. Czyli taki struct może mieć też pola referencyjne, np. string albo jakąś referencję do obiektu. To jest wygodne, ale dalej jesteśmy po stronie zarządzanej pamięci C#. 
+Gdyby założyć, że T jest unmanaged, to można by pójść bardziej niskopoziomowo. Na przykład trzymać dane w jednym buforze bajtów, w NativeArray albo podobnej strukturze. Wtedy łatwiej kontrolować layout pamięci i da się to lepiej przygotować pod Burst albo joby. Minusem jest to, że typy danych są wtedy mocniej ograniczone. Nie można mieć w nich referencji, stringów itd.
+
+W skrócie: unmanaged nie jest potrzebne do samego działania Store'a, ale daje więcej możliwości optymalizacji i bardziej przewidywalny układ danych w pamięci.
+
+b) Dlaczego to rozwiązanie jest wydajne?
+
+Najważniejsze jest to, że Store ma podaną pojemność w konstruktorze. Dzięki temu od razu tworzy słownik i tablice pod maksymalną liczbę singletonów, zamiast rozszerzać je później w trakcie działania.
+Dostęp jest robiony po typie. Dla danego T sprawdzam w Dictionary<Type, int>, pod którym indeksem leży dana wartość. To daje średnio O(1) dla AddOrUpdate, Has, Value i Remove.
+Same dane są trzymane w tablicy slotów. Po dodaniu danego typu kolejne update'y tylko podmieniają wartość w istniejącym slocie. Nie trzeba tworzyć nowego wpisu w słowniku.
+Usuwanie też jest zrobione bez przesuwania całej tablicy. Jeżeli usuwany element nie jest ostatni, to w jego miejsce przenoszę ostatni aktywny slot i aktualizuję jego indeks w słowniku. Dzięki temu Remove też zostaje szybki.
+Dodatkowo slot jest typowany jako Slot<T>, więc po utworzeniu wpisu nie trzeba boksować structa przy każdym odczycie i update. To nadal jest proste rozwiązanie w C#, ale bez najbardziej oczywistego kosztu typu object[] + boxing.
+
+c) Czy taki konstrukt w codebase jest dobrym pomysłem?
+
+Moim zdaniem: może być, ale trzeba z tym uważać.
+Na plus jest to, że taki Store jest prosty i szybki. Jeżeli mamy mały zestaw danych, które faktycznie mają być dostępne globalnie albo w obrębie jakiegoś systemu, to takie podejście może być wygodne. Kod, który z niego korzysta, nie musi przenosić tych samych referencji przez kilka warstw tylko po to, żeby gdzieś niżej odczytać jedną wartość.
+Na minus jest to, że bardzo łatwo zrobić z tego ukryty globalny stan. Wtedy po czasie trudno zrozumieć, kto co ustawia, kto co czyta i w jakiej kolejności. To też utrudnia testowanie, bo zależności nie są jawne. Klasa może wyglądać na prostą, a tak naprawdę polegać na tym, że gdzieś wcześniej ktoś dodał odpowiedni singleton do Store'a.
+Dlatego używałbym tego raczej jako małego narzędzia dla konkretnego systemu, a nie jako głównego sposobu przekazywania danych w całym projekcie.
+Alternatywnie można użyć zwykłego przekazywania zależności przez konstruktor albo metodę, dependency injection, ScriptableObjectów dla konfiguracji, osobnych serwisów z jasno określoną odpowiedzialnością albo ECS/component data, jeżeli dane naturalnie pasują do takiego modelu.

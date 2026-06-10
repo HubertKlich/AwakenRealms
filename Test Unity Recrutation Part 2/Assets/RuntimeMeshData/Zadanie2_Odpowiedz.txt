@@ -1,0 +1,38 @@
+Zadanie 2 - odpowiedź
+
+W tym zadaniu chodziło o to, żeby w runtime dostać się do danych mesha, czyli pozycji vertexów i indeksów, ale bez zaznaczania Read/Write Enabled na wszystkich meshach.
+
+Problem z Read/Write Enabled jest taki, że Unity trzyma wtedy kopię danych mesha po stronie CPU. Jeżeli potrzebujemy tego tylko dla około 5% meshy, i jeszcze nie wiemy wcześniej których, to włączanie tego dla wszystkiego byłoby po prostu marnowaniem pamięci.
+
+Dlatego w tej wersji zrobiłem to przez odczyt danych z GPU bufferów. Zamiast używać mesh.vertices albo mesh.triangles, które wymagają readable mesha, kod bierze vertex buffer i index buffer z mesha, a potem robi AsyncGPUReadback.
+
+Najważniejsza klasa to RuntimeMeshDataReader. Użycie wygląda mniej więcej tak:
+
+RuntimeMeshDataReader.Request(mesh, request =>
+{
+    if (!request.Succeeded)
+    {
+        Debug.LogError(request.Error);
+        return;
+    }
+
+    Vector3[] positions = request.Data.Positions;
+    int[] indices = request.Data.Indices;
+});
+
+To jest asynchroniczne, czyli danych nie dostajemy od razu w tej samej linijce kodu. Wynik przychodzi później w callbacku. Według mnie to pasuje do treści zadania, bo tam było napisane, że dane mogą być dostępne po czasie.
+
+W środku dzieje się to tak:
+
+1. Sprawdzam, czy mesh ma atrybut pozycji.
+2. Pobieram vertex buffer przez mesh.GetVertexBuffer.
+3. Pobieram index buffer przez mesh.GetIndexBuffer.
+4. Robię AsyncGPUReadback dla vertex buffera.
+5. Z odczytanych bajtów składam tablicę Vector3 z pozycjami.
+6. Robię AsyncGPUReadback dla index buffera.
+7. Zamieniam indeksy na int[], niezależnie od tego czy mesh używa UInt16 czy UInt32.
+8. Zwracam RuntimeMeshData z Positions i Indices.
+
+Przykładowa implementacja obsługuje pozycje w formacie Float32 x 3, czyli typowy przypadek dla zwykłych meshy w Unity. Indeksy są obsługiwane jako UInt16 i UInt32.
+
+Gdyby to miało iść produkcyjnie, to można by dopisać obsługę innych formatów vertexów, np. Float16 albo formatów wynikających z mesh compression. Ale sam mechanizm zadania jest tutaj pokazany: nie trzymamy CPU kopii wszystkich meshy, tylko odczytujemy wybrany mesh z GPU wtedy, kiedy faktycznie jest potrzebny.

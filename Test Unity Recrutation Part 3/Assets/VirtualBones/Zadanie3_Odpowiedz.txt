@@ -1,0 +1,50 @@
+Zadanie 3 - odpowiedź
+
+W tym zadaniu zrobiłem system VirtualBones jako osobny runtime'owy system danych, a nie jako zestaw Transformów na scenie. Chodziło mi o to, żeby to było bliżej własnego renderowania skeletal meshy, czyli żeby dane były zwarte i szybkie do przetwarzania.
+
+Główna klasa to VirtualBonesSystem.
+
+System trzyma dane kości w tablicach:
+
+- parentIndices - rodzic kości, -1 oznacza root,
+- localMatrices - macierze lokalne w parent space, tutaj animacja wpisuje swoje wyniki,
+- worldMatrices - macierze local-to-world, które potem może wziąć rendering,
+- dodatkowe tablice z metadanymi szkieletów, np. gdzie zaczynają się kości danego szkieletu, ile ich jest, jaki jest root transform, dirty flag itd.
+
+Każdy szkielet dostaje VirtualSkeletonHandle. To jest indeks plus generacja. Dzięki temu jeżeli szkielet zostanie usunięty, a slot później użyty ponownie, to stary handle nie będzie już poprawny. To zabezpiecza przed przypadkowym użyciem starej referencji.
+
+Flow klatki wygląda tak:
+
+1. Gameplay może dodać nowy szkielet przez AddSkeleton.
+2. Gameplay może usunąć szkielet przez RemoveSkeleton.
+3. Gameplay może przesunąć cały szkielet w świecie przez MoveSkeleton.
+4. System animacji bierze GetLocalTransforms(handle) i wpisuje macierze lokalne kości.
+5. Rendering bierze GetLocalToWorldMatrices(handle) i może wysłać te macierze do skinningu.
+
+Przykład użycia:
+
+var system = new VirtualBonesSystem(maxSkeletons: 128, maxBones: 4096);
+
+VirtualSkeletonHandle handle = system.AddSkeleton(
+    parents,
+    localMatrices,
+    rootLocalToWorld);
+
+VirtualBoneLocalSlice locals = system.GetLocalTransforms(handle);
+locals[boneIndex] = animatedParentSpaceMatrix;
+
+system.MoveSkeleton(handle, newRootLocalToWorld);
+
+system.UpdateAllWorldMatrices();
+VirtualBoneWorldSlice renderMatrices = system.GetLocalToWorldMatrices(handle);
+renderMatrices.CopyTo(uploadBuffer);
+
+Dlaczego to powinno być szybkie:
+
+Kości są w tablicach, więc pamięć jest ułożona liniowo i przyjaźnie dla cache CPU. Przy przeliczaniu local-to-world przechodzę po kościach od początku do końca. Nie ma rekursji, bo hierarchia wymaga, żeby rodzic miał mniejszy indeks niż dziecko. Dzięki temu przy każdej kości rodzic jest już policzony.
+
+Jest też dirty flag. Jeżeli szkielet nie był ruszany ani animowany, to nie trzeba go przeliczać bez potrzeby.
+
+Dodawanie szkieletu dopisuje jego kości na końcu bufora. Usuwanie kompaktuje tablice, żeby dane dalej były zwarte. To sprawia, że usuwanie jest droższe niż najprostsze oznaczenie slotu jako wolny, ale dzięki temu rendering i update dalej pracują na zwartej pamięci.
+
+Gdyby usuwanie było bardzo częste, to można by ten system rozbudować o allocator bloków albo usuwać szkielety dopiero na końcu klatki. Można by też przepisać tablice na NativeArray i zrobić przeliczanie przez Jobs/Burst. W tej wersji najważniejsze było pokazanie architektury, przepływu danych i tego, że system nie opiera się na Unity Transformach.
